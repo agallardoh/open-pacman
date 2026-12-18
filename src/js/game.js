@@ -110,9 +110,45 @@ function movePacman( game ) {
   wrapTunnel( p, width );
 }
 
+function ghostNeighbors( grid, x, y ) {
+  const neighbors = [];
+  for ( const [ dir, d ] of Object.entries( DIRS ) ) {
+    if ( !canMove( grid, x, y, dir, 'ghost' ) ) continue;
+    const next = { x: x + d.x, y: y + d.y, dir };
+    wrapTunnel( next, grid[ 0 ].length );
+    neighbors.push( next );
+  }
+  return neighbors;
+}
+
+function shortestStep( grid, start, target ) {
+  if ( start.x === target.x && start.y === target.y ) return null;
+  const width = grid[ 0 ].length;
+  const seen = new Set( [ start.y * width + start.x ] );
+  const queue = [ { x: start.x, y: start.y, first: null } ];
+  for ( let i = 0; i < queue.length; i++ ) {
+    const current = queue[ i ];
+    for ( const next of ghostNeighbors( grid, current.x, current.y ) ) {
+      const key = next.y * width + next.x;
+      if ( seen.has( key ) ) continue;
+      const first = current.first || next.dir;
+      if ( next.x === target.x && next.y === target.y ) return first;
+      seen.add( key );
+      queue.push( { x: next.x, y: next.y, first } );
+    }
+  }
+  return null;
+}
+
 function decideGhost( game, g ) {
   const grid = game.grid;
   const p = game.pacman;
+  if ( g.kind === 'hunter' ) {
+    const target = { x: Math.round( p.x ), y: Math.round( p.y ) };
+    wrapTunnel( target, grid[ 0 ].length );
+    g.dir = shortestStep( grid, g, target );
+    return;
+  }
 
   const options = Object.keys( DIRS ).filter(
     ( dir ) => dir !== OPPOSITE[ g.dir ] && canMove( grid, g.x, g.y, dir, 'ghost' )
@@ -120,25 +156,7 @@ function decideGhost( game, g ) {
   // Sin salida (callejon): permitir el giro de 180.
   const choices = options.length ? options : [ '' + OPPOSITE[ g.dir ] ];
 
-  if ( g.kind === 'hunter' ) {
-    const px = Math.round( p.x );
-    const py = Math.round( p.y );
-    let best = choices[ 0 ];
-    let bestDist = Infinity;
-    for ( const dir of choices ) {
-      const d = DIRS[ dir ];
-      const nx = g.x + d.x;
-      const ny = g.y + d.y;
-      const dist = Math.abs( nx - px ) + Math.abs( ny - py );
-      if ( dist < bestDist ) {
-        bestDist = dist;
-        best = dir;
-      }
-    }
-    g.dir = best;
-  } else {
-    g.dir = choices[ Math.floor( Math.random() * choices.length ) ];
-  }
+  g.dir = choices[ Math.floor( Math.random() * choices.length ) ];
 }
 
 function moveGhost( game, g ) {
@@ -148,6 +166,7 @@ function moveGhost( game, g ) {
   if ( aligned( g.x ) && aligned( g.y ) ) {
     g.x = Math.round( g.x );
     g.y = Math.round( g.y );
+    wrapTunnel( g, width );
     decideGhost( game, g );
     if ( !canMove( grid, g.x, g.y, g.dir, 'ghost' ) ) return;
   }
