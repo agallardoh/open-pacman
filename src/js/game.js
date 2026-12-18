@@ -42,6 +42,7 @@ function createGame() {
       dir: 'up',
       speed: GHOST_SPEED,
       kind: g.kind,
+      ...( g.kind === 'patrol' ? { patrolIndex: 0 } : {} ),
     } ) ),
   };
 }
@@ -140,21 +141,37 @@ function shortestStep( grid, start, target ) {
   return null;
 }
 
+function pacmanTarget( grid, p, steps ) {
+  const target = { x: Math.round( p.x ), y: Math.round( p.y ) };
+  wrapTunnel( target, grid[ 0 ].length );
+  for ( let i = 0; i < steps; i++ ) {
+    if ( !canMove( grid, target.x, target.y, p.dir, 'pacman' ) ) break;
+    target.x += DIRS[ p.dir ].x;
+    target.y += DIRS[ p.dir ].y;
+    wrapTunnel( target, grid[ 0 ].length );
+  }
+  return target;
+}
+
 function decideGhost( game, g ) {
   const grid = game.grid;
   const p = game.pacman;
-  if ( g.kind === 'hunter' ) {
-    const target = { x: Math.round( p.x ), y: Math.round( p.y ) };
-    wrapTunnel( target, grid[ 0 ].length );
-    g.dir = shortestStep( grid, g, target );
+  if ( g.kind === 'hunter' || g.kind === 'ambusher' ) {
+    g.dir = shortestStep( grid, g, pacmanTarget( grid, p, g.kind === 'ambusher' ? 4 : 0 ) );
+    return;
+  }
+  if ( g.kind === 'patrol' ) {
+    const target = PATROL_POINTS[ g.patrolIndex ];
+    if ( g.x === target.x && g.y === target.y ) {
+      g.patrolIndex = ( g.patrolIndex + 1 ) % PATROL_POINTS.length;
+    }
+    g.dir = shortestStep( grid, g, PATROL_POINTS[ g.patrolIndex ] );
     return;
   }
 
-  const options = Object.keys( DIRS ).filter(
-    ( dir ) => dir !== OPPOSITE[ g.dir ] && canMove( grid, g.x, g.y, dir, 'ghost' )
-  );
-  // Sin salida (callejon): permitir el giro de 180.
-  const choices = options.length ? options : [ '' + OPPOSITE[ g.dir ] ];
+  const exits = ghostNeighbors( grid, g.x, g.y ).map( ( next ) => next.dir );
+  const options = exits.filter( ( dir ) => dir !== OPPOSITE[ g.dir ] );
+  const choices = options.length ? options : exits;
 
   g.dir = choices[ Math.floor( Math.random() * choices.length ) ];
 }

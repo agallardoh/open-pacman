@@ -58,6 +58,14 @@ const GHOST_STARTS = [
   { x: 15, y: 14, kind: 'random', releaseMs: 4500 },
 ];
 
+const PATROL_POINTS = [
+  { x: 6, y: 5 },
+  { x: 21, y: 5 },
+  { x: 21, y: 20 },
+  { x: 6, y: 20 },
+];
+
+window.PATROL_POINTS = PATROL_POINTS;
 window.MAZE = MAZE;
 window.TUNNEL_ROW = TUNNEL_ROW;
 window.PACMAN_START = PACMAN_START;
