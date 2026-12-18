@@ -8,6 +8,7 @@ const actionBtn = document.getElementById( 'action-btn' );
 
 let game = createGame();
 let frame = 0;
+let lastUpdateMs = 0;
 
 const KEY_DIR = {
   ArrowLeft: 'left',
@@ -34,15 +35,18 @@ function showOverlay( title, cls, btnLabel ) {
 function startGame() {
   game = createGame();
   game.state = 'playing';
+  lastUpdateMs = performance.now();
   overlay.classList.remove( 'show' );
 }
 
 if ( actionBtn ) actionBtn.addEventListener( 'click', startGame );
 
-function loop() {
+function loop( now ) {
   frame++;
   if ( game.state === 'playing' ) {
-    update( game );
+    const elapsedMs = Math.max( 0, now - lastUpdateMs );
+    lastUpdateMs += elapsedMs;
+    update( game, elapsedMs );
     if ( game.state === 'won' ) showOverlay( 'GANASTE', 'win', 'Reiniciar' );
     else if ( game.state === 'lost' ) showOverlay( 'PERDISTE', 'lose', 'Reiniciar' );
   }

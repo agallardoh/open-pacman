@@ -25,6 +25,7 @@ function createGame() {
 
   return {
     state: 'start',
+    roundElapsedMs: 0,
     score: 0,
     lives: 3,
     dotsRemaining: dots,
@@ -42,6 +43,9 @@ function createGame() {
       dir: 'up',
       speed: GHOST_SPEED,
       kind: g.kind,
+      releaseMs: g.releaseMs,
+      phase: 'waiting',
+      ...( g.kind === 'patrol' ? { patrolIndex: 0 } : {} ),
     } ) ),
   };
 }
@@ -110,45 +114,89 @@ function movePacman( game ) {
   wrapTunnel( p, width );
 }
 
+function ghostNeighbors( grid, x, y, allowDoor = false ) {
+  const neighbors = [];
+  for ( const [ dir, d ] of Object.entries( DIRS ) ) {
+    if ( !canMove( grid, x, y, dir, 'ghost' ) ) continue;
+    const next = { x: x + d.x, y: y + d.y, dir };
+    wrapTunnel( next, grid[ 0 ].length );
+    if ( !allowDoor && grid[ next.y ][ next.x ] === 3 ) continue;
+    neighbors.push( next );
+  }
+  return neighbors;
+}
+
+function shortestStep( grid, start, target, allowDoor = false ) {
+  if ( start.x === target.x && start.y === target.y ) return null;
+  const width = grid[ 0 ].length;
+  const seen = new Set( [ start.y * width + start.x ] );
+  const queue = [ { x: start.x, y: start.y, first: null } ];
+  for ( let i = 0; i < queue.length; i++ ) {
+    const current = queue[ i ];
+    for ( const next of ghostNeighbors( grid, current.x, current.y, allowDoor ) ) {
+      const key = next.y * width + next.x;
+      if ( seen.has( key ) ) continue;
+      const first = current.first || next.dir;
+      if ( next.x === target.x && next.y === target.y ) return first;
+      seen.add( key );
+      queue.push( { x: next.x, y: next.y, first } );
+    }
+  }
+  return null;
+}
+
+function pacmanTarget( grid, p, steps ) {
+  const target = { x: Math.round( p.x ), y: Math.round( p.y ) };
+  wrapTunnel( target, grid[ 0 ].length );
+  for ( let i = 0; i < steps; i++ ) {
+    if ( !canMove( grid, target.x, target.y, p.dir, 'pacman' ) ) break;
+    target.x += DIRS[ p.dir ].x;
+    target.y += DIRS[ p.dir ].y;
+    wrapTunnel( target, grid[ 0 ].length );
+  }
+  return target;
+}
+
 function decideGhost( game, g ) {
   const grid = game.grid;
   const p = game.pacman;
-
-  const options = Object.keys( DIRS ).filter(
-    ( dir ) => dir !== OPPOSITE[ g.dir ] && canMove( grid, g.x, g.y, dir, 'ghost' )
-  );
-  // Sin salida (callejon): permitir el giro de 180.
-  const choices = options.length ? options : [ '' + OPPOSITE[ g.dir ] ];
-
-  if ( g.kind === 'hunter' ) {
-    const px = Math.round( p.x );
-    const py = Math.round( p.y );
-    let best = choices[ 0 ];
-    let bestDist = Infinity;
-    for ( const dir of choices ) {
-      const d = DIRS[ dir ];
-      const nx = g.x + d.x;
-      const ny = g.y + d.y;
-      const dist = Math.abs( nx - px ) + Math.abs( ny - py );
-      if ( dist < bestDist ) {
-        bestDist = dist;
-        best = dir;
-      }
-    }
-    g.dir = best;
-  } else {
-    g.dir = choices[ Math.floor( Math.random() * choices.length ) ];
+  if ( g.kind === 'hunter' || g.kind === 'ambusher' ) {
+    g.dir = shortestStep( grid, g, pacmanTarget( grid, p, g.kind === 'ambusher' ? 4 : 0 ) );
+    return;
   }
+  if ( g.kind === 'patrol' ) {
+    const target = PATROL_POINTS[ g.patrolIndex ];
+    if ( g.x === target.x && g.y === target.y ) {
+      g.patrolIndex = ( g.patrolIndex + 1 ) % PATROL_POINTS.length;
+    }
+    g.dir = shortestStep( grid, g, PATROL_POINTS[ g.patrolIndex ] );
+    return;
+  }
+
+  const exits = ghostNeighbors( grid, g.x, g.y ).map( ( next ) => next.dir );
+  const options = exits.filter( ( dir ) => dir !== OPPOSITE[ g.dir ] );
+  const choices = options.length ? options : exits;
+
+  g.dir = choices[ Math.floor( Math.random() * choices.length ) ];
 }
 
 function moveGhost( game, g ) {
   const grid = game.grid;
   const width = grid[ 0 ].length;
+  if ( g.phase === 'waiting' ) {
+    if ( game.roundElapsedMs < g.releaseMs ) return;
+    g.phase = 'exiting';
+  }
 
   if ( aligned( g.x ) && aligned( g.y ) ) {
     g.x = Math.round( g.x );
     g.y = Math.round( g.y );
-    decideGhost( game, g );
+    wrapTunnel( g, width );
+    if ( g.phase === 'exiting' && g.x === GHOST_EXIT.x && g.y === GHOST_EXIT.y ) {
+      g.phase = 'active';
+    }
+    if ( g.phase === 'exiting' ) g.dir = shortestStep( grid, g, GHOST_EXIT, true );
+    else decideGhost( game, g );
     if ( !canMove( grid, g.x, g.y, g.dir, 'ghost' ) ) return;
   }
 
@@ -159,6 +207,7 @@ function moveGhost( game, g ) {
 }
 
 function resetPositions( game ) {
+  game.roundElapsedMs = 0;
   const p = game.pacman;
   p.x = PACMAN_START.x;
   p.y = PACMAN_START.y;
@@ -168,6 +217,8 @@ function resetPositions( game ) {
     g.x = GHOST_STARTS[ i ].x;
     g.y = GHOST_STARTS[ i ].y;
     g.dir = 'up';
+    g.phase = 'waiting';
+    if ( g.kind === 'patrol' ) g.patrolIndex = 0;
   } );
 }
 
@@ -175,7 +226,8 @@ function collides( a, b ) {
   return Math.abs( a.x - b.x ) < 0.5 && Math.abs( a.y - b.y ) < 0.5;
 }
 
-function update( game ) {
+function update( game, elapsedMs ) {
+  game.roundElapsedMs += elapsedMs;
   movePacman( game );
   game.ghosts.forEach( ( g ) => moveGhost( game, g ) );
 
