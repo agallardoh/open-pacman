@@ -170,9 +170,35 @@ function pacmanTarget( grid, p, steps ) {
   return target;
 }
 
+// Una búsqueda en anchura desde Pac-Man mide la distancia por los pasillos,
+// incluido el túnel; la puerta del corral no es una salida de huida.
+function fleeStep( grid, g, target ) {
+  const exits = ghostNeighbors( grid, g.x, g.y );
+  const distance = grid.map( ( row ) => Array( row.length ).fill( -1 ) );
+  const queue = [ target ];
+  distance[ target.y ][ target.x ] = 0;
+  for ( let i = 0; i < queue.length; i++ ) {
+    const { x, y } = queue[ i ];
+    for ( const next of ghostNeighbors( grid, x, y ) ) {
+      if ( distance[ next.y ][ next.x ] !== -1 ) continue;
+      distance[ next.y ][ next.x ] = distance[ y ][ x ] + 1;
+      queue.push( next );
+    }
+  }
+  let best = null;
+  for ( const exit of exits ) {
+    if ( !best || distance[ exit.y ][ exit.x ] > distance[ best.y ][ best.x ] ) best = exit;
+  }
+  return best && best.dir;
+}
+
 function decideGhost( game, g ) {
   const grid = game.grid;
   const p = game.pacman;
+  if ( game.powerRemainingMs > 0 ) {
+    g.dir = fleeStep( grid, g, pacmanTarget( grid, p, 0 ) );
+    return;
+  }
   if ( g.kind === 'hunter' || g.kind === 'ambusher' ) {
     g.dir = shortestStep( grid, g, pacmanTarget( grid, p, g.kind === 'ambusher' ? 4 : 0 ) );
     return;
@@ -196,7 +222,10 @@ function decideGhost( game, g ) {
 function moveGhost( game, g ) {
   const grid = game.grid;
   const width = grid[ 0 ].length;
-  if ( g.phase === 'waiting' ) {
+  if ( g.phase === 'captured' ) {
+    if ( game.powerRemainingMs > 0 ) return;
+    g.phase = 'exiting';
+  } else if ( g.phase === 'waiting' ) {
     if ( game.roundElapsedMs < g.releaseMs ) return;
     g.phase = 'exiting';
   }
@@ -205,9 +234,6 @@ function moveGhost( game, g ) {
     g.x = Math.round( g.x );
     g.y = Math.round( g.y );
     wrapTunnel( g, width );
-    if ( g.phase === 'exiting' && g.x === GHOST_EXIT.x && g.y === GHOST_EXIT.y ) {
-      g.phase = 'active';
-    }
     if ( g.phase === 'exiting' ) g.dir = shortestStep( grid, g, GHOST_EXIT, true );
     else decideGhost( game, g );
     if ( !canMove( grid, g.x, g.y, g.dir, 'ghost' ) ) return;
@@ -217,6 +243,10 @@ function moveGhost( game, g ) {
   g.x += d.x * g.speed;
   g.y += d.y * g.speed;
   wrapTunnel( g, width );
+  if ( g.phase === 'exiting' && aligned( g.x ) && aligned( g.y ) &&
+    Math.round( g.x ) === GHOST_EXIT.x && Math.round( g.y ) === GHOST_EXIT.y ) {
+    g.phase = 'active';
+  }
 }
 
 function resetPositions( game ) {
@@ -255,7 +285,7 @@ function update( game, elapsedMs ) {
           g.x = GHOST_STARTS[ i ].x;
           g.y = GHOST_STARTS[ i ].y;
           g.dir = 'up';
-          g.phase = 'waiting';
+          g.phase = 'captured';
         }
         continue;
       }

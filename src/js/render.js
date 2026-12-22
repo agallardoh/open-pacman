@@ -152,6 +152,12 @@ const GHOST_COLORS = {
   random: '#ffb852',
 };
 
+function ghostColor( g, powerRemainingMs ) {
+  if ( g.phase !== 'active' || powerRemainingMs <= 0 ) return GHOST_COLORS[ g.kind ];
+  const flashing = powerRemainingMs <= 2000 && Math.floor( ( 2000 - powerRemainingMs ) / 200 ) % 2 === 0;
+  return flashing ? '#fff' : '#244dff';
+}
+
 function draw( ctx, game, frame ) {
   const grid = game.grid;
   const W = grid[ 0 ].length;
@@ -164,7 +170,7 @@ function draw( ctx, game, frame ) {
   drawDoor( ctx, grid );
   drawDots( ctx, grid );
   drawPacman( ctx, game.pacman, frame );
-  game.ghosts.forEach( ( g ) => drawGhost( ctx, g, GHOST_COLORS[ g.kind ] ) );
+  game.ghosts.forEach( ( g ) => drawGhost( ctx, g, ghostColor( g, game.powerRemainingMs ) ) );
   drawHUD( ctx, game, W );
 }
 
