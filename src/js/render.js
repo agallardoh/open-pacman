@@ -70,10 +70,11 @@ function drawDots( ctx, grid ) {
   ctx.fillStyle = DOT_COLOR;
   for ( let y = 0; y < grid.length; y++ ) {
     for ( let x = 0; x < grid[ 0 ].length; x++ ) {
-      if ( grid[ y ][ x ] !== 2 ) continue;
+      const tile = grid[ y ][ x ];
+      if ( tile !== 2 && tile !== 4 ) continue;
       const { cx, cy } = cellCenter( x, y );
       ctx.beginPath();
-      ctx.arc( cx, cy, 2.5, 0, Math.PI * 2 );
+      ctx.arc( cx, cy, tile === 4 ? 6 : 2.5, 0, Math.PI * 2 );
       ctx.fill();
     }
   }
@@ -151,6 +152,12 @@ const GHOST_COLORS = {
   random: '#ffb852',
 };
 
+function ghostColor( g, powerRemainingMs ) {
+  if ( g.phase !== 'active' || powerRemainingMs <= 0 ) return GHOST_COLORS[ g.kind ];
+  const flashing = powerRemainingMs <= 2000 && Math.floor( ( 2000 - powerRemainingMs ) / 200 ) % 2 === 0;
+  return flashing ? '#fff' : '#244dff';
+}
+
 function draw( ctx, game, frame ) {
   const grid = game.grid;
   const W = grid[ 0 ].length;
@@ -163,7 +170,7 @@ function draw( ctx, game, frame ) {
   drawDoor( ctx, grid );
   drawDots( ctx, grid );
   drawPacman( ctx, game.pacman, frame );
-  game.ghosts.forEach( ( g ) => drawGhost( ctx, g, GHOST_COLORS[ g.kind ] ) );
+  game.ghosts.forEach( ( g ) => drawGhost( ctx, g, ghostColor( g, game.powerRemainingMs ) ) );
   drawHUD( ctx, game, W );
 }
 
